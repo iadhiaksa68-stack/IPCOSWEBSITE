@@ -1707,7 +1707,12 @@ async function submitForm(e) {
         try { pendingRequest = JSON.parse(sessionStorage.getItem('ipcos_pending_submission') || '{}'); } catch (_) {}
         const requestId = pendingRequest.signature === signature && pendingRequest.id
             ? pendingRequest.id : (window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
-        sessionStorage.setItem('ipcos_pending_submission', JSON.stringify({ signature, id: requestId }));
+        const marker = JSON.stringify({ signature, id: requestId });
+        sessionStorage.setItem('ipcos_pending_submission', marker);
+        const clearPending = () => {
+            if (sessionStorage.getItem('ipcos_pending_submission') === marker)
+                sessionStorage.removeItem('ipcos_pending_submission');
+        };
         let payload = {
             action: 'create', requestId, date: dateStr, nim: currentUser.nim, nama: currentUser.nama,
             jenis: jenisUjian, detail: finalDetail,
@@ -1727,7 +1732,7 @@ async function submitForm(e) {
             setSubmissionStage('form-submit-status','confirmed');
             lastSubmittedCaseId = result.id || '';
             window.IPCOSFunnel?.step(jenisUjian,'sent');
-            sessionStorage.removeItem('ipcos_pending_submission');
+            clearPending();
             showSubmissionReceipt({ id: lastSubmittedCaseId, date: result.date || dateStr, jenis: jenisUjian, files: filesToUpload });
             setProcessNotice('form-submit-status','form-confirmed');
             clearFormDraft();
@@ -1741,7 +1746,7 @@ async function submitForm(e) {
         } else if (result.status === 'duplicate' && result.id) {
             await syncDatabase();
             if (requestEpoch !== sessionEpoch) return;
-            openCaseDetail(result.id);
+            if (openCaseDetail(result.id)) clearPending();
             refreshServiceAvailability();
             if (submitStatus) submitStatus.textContent = result.message;
         } else {
