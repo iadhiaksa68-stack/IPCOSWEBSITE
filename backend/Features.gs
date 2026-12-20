@@ -112,7 +112,14 @@ function setupBackups() {
   if (!triggers.some(t=>t.getHandlerFunction()==='continueBackup')) ScriptApp.newTrigger('continueBackup').timeBased().everyMinutes(10).create();
   scheduledBackup();
 }
+// Claim under the script lock. Nine minutes outlasts a six-minute execution
+// but allows a subsequent ten-minute trigger to recover a terminated worker.
+function claimBackupBatch_(p,job) {
+  job.leaseUntil=Date.now()+9*60*1000;
+  p.setProperty('IPCOS_BACKUP_JOB',JSON.stringify(job));
+}
 function scheduledBackup() {
+  let job;
   const lock=LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
   try {
     const p=PropertiesService.getScriptProperties(); if (p.getProperty('IPCOS_BACKUP_JOB')) return;
@@ -125,17 +132,30 @@ function scheduledBackup() {
     const ids=[...new Set(records.flatMap(r=>featureLinkUrls(r.link)).map(url=>(url.match(/\/d\/([\w-]+)/)||url.match(/[?&]id=([\w-]+)/)||[])[1]).filter(Boolean).concat(sopBackupFiles()))];
     const manifest={created:new Date().toISOString(),database:copy.getId(),config:featureConfig(),preparation:journeyBackup(),academic:typeof academicPrivateBackup==='function'?academicPrivateBackup():{},files:ids.map(id=>({originalId:id})),errors:[]};
     const manifestFile=folder.createFile('manifest.json',JSON.stringify(manifest),MimeType.PLAIN_TEXT);
-    p.setProperty('IPCOS_BACKUP_JOB',JSON.stringify({folder:folder.getId(),manifest:manifestFile.getId(),cursor:0}));
+    job={folder:folder.getId(),manifest:manifestFile.getId(),cursor:0};
+    claimBackupBatch_(p,job);
     p.setProperty('IPCOS_BACKUP_STATUS',JSON.stringify({state:'running',started:manifest.created}));
   } catch(error) { PropertiesService.getScriptProperties().setProperty('IPCOS_BACKUP_STATUS',JSON.stringify({state:'failed',time:new Date().toISOString(),message:'Cadangan belum selesai. Periksa log eksekusi backend.'})); throw error; }
   finally { lock.releaseLock(); }
-  continueBackup();
+  copyBackupBatch_(job);
 }
 function continueBackup() {
+  let job;
   const lock=LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
   try {
     const p=PropertiesService.getScriptProperties(), raw=p.getProperty('IPCOS_BACKUP_JOB'); if (!raw) return;
-    const job=JSON.parse(raw), folder=DriveApp.getFolderById(job.folder), file=DriveApp.getFileById(job.manifest);
+    job=JSON.parse(raw);
+    if (job.leaseUntil>Date.now()) return;
+    claimBackupBatch_(p,job);
+  } finally { lock.releaseLock(); }
+  copyBackupBatch_(job);
+}
+// Only the claimant advances the cursor. Publish the next claimable job
+// after the manifest is durable, or leave the lease to expire on failure.
+function copyBackupBatch_(job) {
+  const p=PropertiesService.getScriptProperties();
+  try {
+    const folder=DriveApp.getFolderById(job.folder), file=DriveApp.getFileById(job.manifest);
     const manifest=JSON.parse(file.getBlob().getDataAsString()), stop=Date.now()+120000;
     let count=0;
     while (job.cursor<manifest.files.length && count<100 && Date.now()<stop) {
@@ -148,9 +168,11 @@ function continueBackup() {
     if (job.cursor>=manifest.files.length) {
       p.setProperty('IPCOS_BACKUP_STATUS',JSON.stringify({state:manifest.errors.length?'partial':'success',time:new Date().toISOString(),files:manifest.files.length,errors:manifest.errors.length,folderId:job.folder}));
       p.deleteProperty('IPCOS_BACKUP_JOB');
-    } else p.setProperty('IPCOS_BACKUP_JOB',JSON.stringify(job));
+    } else {
+      delete job.leaseUntil;
+      p.setProperty('IPCOS_BACKUP_JOB',JSON.stringify(job));
+    }
   } catch(error) { PropertiesService.getScriptProperties().setProperty('IPCOS_BACKUP_STATUS',JSON.stringify({state:'failed',time:new Date().toISOString(),message:'Cadangan belum selesai. Periksa log eksekusi backend.'})); throw error; }
-  finally { lock.releaseLock(); }
 }
 function featureDispatch(data) {
   const session=getSession(data.token);
