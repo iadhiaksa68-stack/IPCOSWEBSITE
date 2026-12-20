@@ -1,5 +1,7 @@
 # Integrasi backend IPCOS
 
+> Catatan lama di bawah merupakan riwayat. [Prosedur rilis](../docs/release.md) menggantikan instruksi penerbitan sebelumnya. Baseline b459209 memakai reservasi batch sembilan menit. Status produksi belum dikonfirmasi.
+
 `Features.gs` adalah modul Apps Script tanpa kredensial. Folder backend tidak disertakan ke hosting Vercel. Backend aktif tetap berada pada proyek Google Apps Script terikat ke spreadsheet yang sama.
 
 ## Perubahan pada Kode.gs
@@ -21,7 +23,7 @@ Akun pelaksana wajib memiliki akses ke spreadsheet dan folder/lampiran sumber. `
 
 ## Rilis dan rollback
 
-Simpan kedua file Google Apps Script, perbarui deployment endpoint lama ke versi baru, lalu deploy frontend Vercel. Jangan mengganti endpoint atau ID spreadsheet. Untuk rollback, pilih deployment antarmuka dan versi backend sebelumnya yang sesuai. Panduan pemulihan ada di `recovery-guide.html`.
+Ikuti [prosedur rilis dan pemulihan](../docs/release.md). Verifikasi kompatibilitas backend lebih dahulu. Pertahankan URL, spreadsheet, dan login NIM saja.
 
 ## Pengujian
 
@@ -97,11 +99,11 @@ Rollback: kembalikan deployment ke versi sebelumnya. Bila migrasi sudah dijalank
 
 ## Catatan rilis dan modul terpasang (20 November 2026)
 
-Setiap rilis frontend dipasangkan dengan satu versi backend. Isi tabel ini setiap kali salah satu berubah.
+Riwayat versi terakhir dalam dokumentasi. Status aktif harus diverifikasi oleh pemilik sebelum rilis.
 
-| Bagian | Versi aktif | Pemilik |
+| Bagian | Riwayat | Pemilik |
 | --- | --- | --- |
-| Frontend Vercel (`ipcoswebsite.vercel.app`) | commit `main` yang memuat catatan ini | Pemelihara rilis |
+| Frontend | Identifikasi SHA melalui catatan deployment | Pemelihara rilis |
 | Apps Script, deployment endpoint lama | Versi 43 ("Pendadaran satu berkas per dokumen") | Pemilik Apps Script |
 
 Proyek Apps Script hanya berisi tiga modul. File lain di folder `backend/` adalah salinan referensi yang sudah tergabung di dalamnya, sehingga setiap fungsi bersama hanya punya satu implementasi:
@@ -112,9 +114,9 @@ Proyek Apps Script hanya berisi tiga modul. File lain di folder `backend/` adala
 | `Features.gs` | `document-checks.js`, `Journey.gs`, `Sop.gs` | `tests/backend-journey.cjs` (akhir file harus sama persis) |
 | `Next.gs` | `Academic.gs`, `International.gs` | `tests/backend-academic-international.cjs` |
 
-Sebelum menerbitkan versi Apps Script baru: bandingkan hash SHA-256 isi editor dengan file repo untuk `Features.gs` dan `Next.gs`, ubah `Kode.gs` hanya pada baris yang tercatat di bagian versi di atas, simpan, lalu terbitkan **versi baru pada deployment yang sama** agar URL endpoint tidak berubah. Terbitkan backend segera setelah frontend pasangannya tayang di Vercel.
+Verifikasi sumber privat dan salinan modul dengan pemilik. Ikuti urutan tunggal di [prosedur rilis](../docs/release.md).
 
-## Latihan pemulihan (belum dijalankan)
+## Latihan pemulihan (simulasi lokal selesai, uji cloud belum terverifikasi)
 
 Usulan target: pemulihan selesai dalam 4 jam, kehilangan data maksimal 24 jam (sesuai cadangan harian 04.00 WIB). Pemilik Apps Script perlu mengonfirmasi angka ini.
 

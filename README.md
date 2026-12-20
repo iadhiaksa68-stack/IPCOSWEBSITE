@@ -31,13 +31,15 @@ Static academic portal with the existing Google Apps Script backend. Login and t
 
 ## Release checks
 
+[Release, rollback and recovery procedure](docs/release.md) supersedes historical publishing notes. Student login uses NIM only. GitHub Actions still runs on main while automatic Vercel publication is held for approval.
+
 Requires Node.js 24. Run `npm ci --include=dev`, then `npm run build`.
 
-Seventeen browser suites verify transactions, regressions, workflow continuity, private document cleanup, service settings, academic preparation, modal accessibility and announcement readability. API calls are intercepted with test fixtures; tests never write to the real academic database or use real credentials. External requests are blocked by the fixtures.
+49 source browser suites verify transactions, regressions, workflow continuity, private document cleanup, service settings, academic preparation, modal accessibility and announcement readability. API calls are intercepted with test fixtures; tests never write to the real academic database or use real credentials. External requests are blocked by the fixtures.
 
 On macOS the tests use installed Google Chrome; on Linux they use the pinned bundled headless Chromium. For other environments set `IPCOS_TEST_BROWSER` to an installed Chrome/Chromium executable.
 
-GitHub Actions runs seventeen source browser suites, seven production-artifact browser suites, backend transaction/access/backup checks, structural document checks and release-gate checks for pushes and pull requests. Vercel verifies the successful workflow for the exact `VERCEL_GIT_COMMIT_SHA` through GitHub's public API before publishing. Failed, cancelled, missing or unverifiable checks block publication. No extra token is needed because this repository is public. Deploy through the connected Git repository; a manual deployment without a commit SHA is blocked.
+GitHub Actions runs 49 source browser suites, 38 production-artifact browser suites, backend transaction/access/backup checks, structural document checks and release-gate checks for pushes and pull requests. Vercel verifies the successful workflow for the exact `VERCEL_GIT_COMMIT_SHA` through GitHub's public API before publishing. Failed, cancelled, missing or unverifiable checks block publication. No extra token is needed because this repository is public. Deploy through the connected Git repository; a manual deployment without a commit SHA is blocked.
 
 Vercel installs no browser dependencies. Build output contains only the explicitly allowed website assets listed in `scripts/assets.cjs`; backend source, tests, dependencies and environment files are excluded.
 
