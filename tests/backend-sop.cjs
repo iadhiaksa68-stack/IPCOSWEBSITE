@@ -154,3 +154,17 @@ test('Owner deployment diagnostic is read-only and logs only boolean results',()
   assert.deepEqual(JSON.parse(JSON.stringify(result)),{headersValid:true,internshipReadable:true,finalProjectReadable:true,studentWriteDenied:true,anonymousDenied:true});
   assert.equal(logs.length,1);assert(Object.values(JSON.parse(logs[0])).every(value=>typeof value==='boolean'));assert.equal(JSON.stringify(rows),before);assert.equal(created.length,0);assert.equal(Object.keys(properties).length,0);
 });
+
+test('Interrupted SOP confirmation retains the referenced upload for replay',()=>{
+  const fixture=uploadedDocument(), readBack=context.sopRead;
+  writeThenFailure=true;
+  context.sopRead=()=>{throw Error('Read interrupted');};
+  assert.throws(()=>save(fixture.doc,fixture.uploads),/Acknowledgement failed/);
+  assert.equal(locked,false);
+  assert.equal(created[0].trashed,false);
+  context.sopRead=readBack;
+  writeThenFailure=false;
+  const replay=save(fixture.doc,fixture.uploads);
+  assert.equal(replay.document.sections[0].files[0].id,created[0].id);
+  assert.equal(created.length,1);
+});

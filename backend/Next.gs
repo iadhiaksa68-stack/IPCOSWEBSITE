@@ -165,6 +165,7 @@ function nextRevise(session,data) {
     if(!changes.length && !files.length) throw new Error('Belum ada isian atau berkas yang diperbaiki.');
     const detail=item.jenis==='Pergantian Pembimbing'?'<b>Dosen Lama:</b> '+auditHtml(corrected.oldSupervisor)+'<br><b>Dosen Baru:</b> '+auditHtml(corrected.newSupervisor)+'<br><b>Alasan:</b> '+auditHtml(corrected.reason):'<b>Judul:</b> '+auditHtml(corrected.title);
     const created=[];
+    let writing=false;
     try {
       const links=auditUpload(files,item.nim,item.nama,'[REVISI] ',created);
       const log={sender:session.nama || item.nama,role:'mhs',time:new Date().toISOString(),message:note,status:'Resubmitted',requestId:requestId,requestSignature:signature,fieldChanges:changes};
@@ -172,11 +173,17 @@ function nextRevise(session,data) {
       logs.push(log);
       record.row[record.headers.indexOf('detail')]=detail;record.row[record.headers.indexOf('status')]='Resubmitted';record.row[record.headers.indexOf('note')]=JSON.stringify(logs);
       if(links.length) record.row[record.headers.indexOf('link')]=(item.link?item.link+'<br>':'')+links.join('<br>');
+      writing=true;
       record.sheet.getRange(record.index+1,1,1,record.row.length).setValues([record.row]);
       return {status:'success',id:String(item.id),detail:record.row[record.headers.indexOf('detail')],note:record.row[record.headers.indexOf('note')],recordStatus:record.row[record.headers.indexOf('status')]};
     } catch(error) {
       // A lost acknowledgement after a successful commit must not trash referenced files.
-      let committed=false; try { committed=featureLogs(nextRevisionRow(session,data.id).item.note).some(log=>log.requestId===requestId); } catch(_) {}
+      if(!writing) { auditDiscard(created); throw error; }
+      // Unknown outcome: keep private uploads until a retry or reconciliation.
+      const observed=nextRevisionRow(session,data.id).item;
+      const committed=featureLogs(observed.note).some(log=>log.role==='mhs' &&
+        log.requestId===requestId && log.requestSignature===signature);
+      if(!committed && nextRevisionVersion(observed)!==data.version) throw error;
       if(committed) return {status:'success',id:String(item.id),detail:record.row[record.headers.indexOf('detail')],note:record.row[record.headers.indexOf('note')],recordStatus:record.row[record.headers.indexOf('status')]};
       auditDiscard(created); throw error;
     }

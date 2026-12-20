@@ -162,7 +162,10 @@ function sopSave(data,session) {
     try { sopWrite(storage,published); }
     catch(error) {
       // If the sheet commit succeeded before an acknowledgement failed, preserve its files.
-      let committed=null;try { committed=sopRead(type); } catch (_) {}
+      let committed;
+      try { committed=sopRead(type); }
+      catch (_) { created.length=0; throw error; } // Do not discard unverified links.
+      if (committed.revision!==previous.revision) created.length=0;
       if (committed && committed.lastRequestId===requestId && committed.revision===published.revision) return {status:'success',document:committed};
       throw error;
     }

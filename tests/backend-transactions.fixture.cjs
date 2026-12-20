@@ -53,14 +53,22 @@ function handleUpdate(data) {
   logs.push({sender:data.senderName,role:data.senderRole,time:new Date().toISOString(),message:text || 'Status pengajuan diperbarui.',status:data.status});
   row[noteIdx] = JSON.stringify(logs); row[statIdx] = data.status;
   const created = []; const applied = [];
+  let writing=false;
   try {
     const links = auditUpload(files,row[nimIdx],row[namaIdx],'[REVISI] ',created);
     if (links.length) { logs[logs.length-1].documents = featureDocumentMetadata(files,links.join('<br>'),logs.concat([{documents:featureLabels(String(row[jenisIdx])).map(label=>({label:label,version:1}))}]),String(row[jenisIdx])); row[noteIdx] = JSON.stringify(logs); }
     if (links.length) row[linkIdx] = (row[linkIdx] ? row[linkIdx] + '<br>' : '') + links.join('<br>');
     quotaChanges.forEach(change => { change.sheet.getRange(change.row,2).setValue(change.after); applied.push(change); });
+    writing=true;
     sheet.getRange(rowIndex+1,1,1,row.length).setValues([row]);
     return {status:'success'};
   } catch (error) {
+    // Reference change for private Kode.gs. Compensate only a verified non-write.
+    if (writing) {
+      const observed=sheet.getDataRange().getValues()[rowIndex];
+      if (JSON.stringify(observed)===JSON.stringify(row)) return {status:'success'};
+      if (JSON.stringify(observed)!==JSON.stringify(rows[rowIndex])) throw error;
+    }
     applied.reverse().forEach(change => { try { change.sheet.getRange(change.row,2).setValue(change.before); } catch (_) {} });
     auditDiscard(created); throw error;
   }

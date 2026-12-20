@@ -62,4 +62,37 @@ test('Defense corrections accept the new document labels and keep working for re
  reset();regs[1][4]='Proposal';assert.throws(()=>ctx.handleUpdate({...revision,files:[{...file,label:'Berkas Pendadaran'}]}),/berbeda/);
 });
 test('Private document access requires ownership and exact record membership',()=>{regs[1][6]='<a href="https://drive.google.com/file/d/owned/view">Doc</a>';assert.throws(()=>ctx.featureDocument({role:'mhs',nim:'B'},{id:'r',url:'https://drive.google.com/file/d/owned/view'}),/akses/);assert.throws(()=>ctx.featureDocument({role:'mhs',nim:'A'},{id:'r',url:'https://drive.google.com/file/d/other/view'}),/termasuk/);const get=ctx.DriveApp.getFileById;ctx.DriveApp.getFileById=()=>({getSize:()=>100,getMimeType:()=> 'application/pdf',getName:()=> 'owned.pdf',getBlob:()=>({getBytes:()=>Buffer.from('%PDF-1.4')})});assert.equal(ctx.featureDocument({role:'mhs',nim:'A'},{id:'r',url:'https://drive.google.com/file/d/owned/view'}).status,'success');assert.equal(ctx.featureDocument({role:'admin'},{id:'r',url:'https://drive.google.com/file/d/owned/view'}).status,'success');ctx.DriveApp.getFileById=()=>({getSize:()=>11*1024*1024});assert.throws(()=>ctx.featureDocument({role:'mhs',nim:'A'},{id:'r',url:'https://drive.google.com/file/d/owned/view'}),/besar/);ctx.DriveApp.getFileById=get;session=null;assert.throws(()=>ctx.featureDispatch({action:'get_document'}),/Sesi/)});
+for (const operation of ['create','update']) {
+  for (const lostRead of [false,true]) {
+    test(operation+' preserves committed attachments after lost acknowledgement, interrupted read='+lostRead,()=>{
+      const original=ctx.getOrCreateSheet;
+      const target=sheet('Registrasi');
+      let written=false;
+      const interrupt=()=>{written=true;throw Error('Acknowledgement lost');};
+      const wrapped={
+        getDataRange:()=>{if(written && lostRead)throw Error('Confirmation interrupted');return target.getDataRange();},
+        appendRow:row=>{target.appendRow(row);interrupt();},
+        getRange:(...args)=>({setValues:values=>{target.getRange(...args).setValues(values);interrupt();}})
+      };
+      ctx.getOrCreateSheet=()=>wrapped;
+      try {
+        if(operation==='create')regs=[headers];
+        const submit=()=>operation==='create'
+          ?ctx.handleRegistration({id:'r',date:'2026-10-05',nim:'A',nama:'A',jenis:'Proposal',detail:'Judul',files:[file]})
+          :ctx.handleUpdate(revision);
+        if(lostRead)assert.throws(submit,/Confirmation interrupted/);
+        else assert.equal(submit().status,'success');
+        assert.equal(regs.length,2);
+        assert.equal(created.length,1);
+        assert.equal(created[0].trashed,false);
+        assert.equal(JSON.parse(regs[1][8]).at(-1).documents[0].url,created[0].getUrl());
+        assert(regs[1][6].includes(created[0].getUrl()));
+        ctx.getOrCreateSheet=original;
+        if(operation==='create')assert.equal(submit().status,'duplicate');
+        else assert.throws(submit,/menunggu perbaikan/);
+        assert.equal(created.length,1);
+      } finally { ctx.getOrCreateSheet=original; }
+    });
+  }
+}
 fs.writeFileSync(__dirname+'/../test-results/backend-feature-results.json',JSON.stringify({checks,passed:checks.length},null,2));

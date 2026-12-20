@@ -61,3 +61,23 @@ test('Health reports are rate limited, retain seven days and leave unrelated pro
 test('All extension routes deny anonymous requests through the deployed doPost wrapper',()=>{
     for(const action of f.ctx.NEXT_ACTIONS||['get_form_draft','save_form_draft','get_revision_form','revise_request','report_health','get_health'])assert.equal(JSON.parse(f.ctx.doPost({postData:{contents:JSON.stringify({action,token:''})}}).content).status,'error');
 });
+
+test('Lost correction acknowledgement plus failed read preserves files and replay commits once',()=>{
+    const payload={...revision(),files:[{label:'Form ACC Seminar Proposal',fileName:'proof.pdf',base64:pdf('proof').toString('base64')}]};
+    const read=f.ctx.nextRevisionRow;
+    f.ctx.nextRevisionRow=(...args)=>{
+        if(f.rows[1][7]==='Resubmitted') throw Error('Confirmation unavailable');
+        return read(...args);
+    };
+    f.state.writeThenThrow=true;
+    assert.throws(()=>f.ctx.nextDispatch(payload),/Confirmation unavailable/);
+    assert.equal(f.state.locked,false);
+    assert.equal(f.state.created[0].trashed,false);
+    f.ctx.nextRevisionRow=read;
+    f.state.writeThenThrow=false;
+    assert.equal(f.ctx.nextDispatch(payload).status,'success');
+    assert.equal(f.state.created.length,1);
+    const changes=JSON.parse(f.rows[1][8]).filter(x=>x.requestId===payload.requestId);
+    assert.equal(changes.length,1);
+    assert.equal(changes[0].documents[0].url,f.state.created[0].getUrl());
+});

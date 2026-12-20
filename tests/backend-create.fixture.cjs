@@ -8,9 +8,21 @@ function handleRegistration(data) {
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const sheet = getOrCreateSheet(ss, SHEET_REGISTRASI, ['id','date','nim','nama','jenis','detail','link','status','note']);
   const created = [];
+  let pending;
   try {
     const links = auditUpload(files, data.nim, data.nama, '[' + String(data.jenis).toUpperCase() + '] ', created);
-    sheet.appendRow([data.id,data.date,data.nim,data.nama,data.jenis,data.detail,links.join('<br>'),'Pending',JSON.stringify([{sender:data.nama,role:'mhs',time:data.date,message:'Pendaftaran ' + data.jenis + ' berhasil dikirim.',status:'Pending',documents:featureDocumentMetadata(files,links.join('<br>'),[],data.jenis)}])]);
+    pending=[data.id,data.date,data.nim,data.nama,data.jenis,data.detail,links.join('<br>'),'Pending',JSON.stringify([{sender:data.nama,role:'mhs',time:data.date,message:'Pendaftaran ' + data.jenis + ' berhasil dikirim.',status:'Pending',documents:featureDocumentMetadata(files,links.join('<br>'),[],data.jenis)}])];
+    sheet.appendRow(pending);
     return {status:'success',id:data.id,date:data.date};
-  } catch (error) { auditDiscard(created); throw error; }
+  } catch (error) {
+    if (pending) {
+      // Reference change for private Kode.gs. Unknown outcome retains attachments.
+      const matches=sheet.getDataRange().getValues().slice(1).filter(row=>String(row[0])===String(data.id));
+      if (matches.length===1 && JSON.stringify(matches[0])===JSON.stringify(pending))
+        return {status:'success',id:data.id,date:data.date};
+      if (matches.length) throw error;
+    }
+    auditDiscard(created);
+    throw error;
+  }
 }

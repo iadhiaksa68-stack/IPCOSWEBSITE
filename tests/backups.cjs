@@ -21,3 +21,39 @@ failId=originals[1];ctx.scheduledBackup();ctx.continueBackup();let status=JSON.p
 console.log('PASS Missing source file produces partial backup and cannot be reported as complete');
 const before=copied.length;locked=true;ctx.scheduledBackup();assert.equal(copied.length,before);locked=false;
 console.log('PASS Concurrent snapshot is blocked and original records/files are never changed');
+
+// Deterministic interleaving: a second trigger and a writer arrive during Drive I/O.
+failId='';
+const getFile=ctx.DriveApp.getFileById;
+let writers=0,overlap=false;
+ctx.DriveApp.getFileById=id=>{
+  const source=getFile(id);
+  if(!originals.includes(id))return source;
+  const copy=source.makeCopy;
+  source.makeCopy=(name,dest)=>{
+    if(!overlap){
+      overlap=true;
+      ctx.continueBackup();
+    }
+    const writer=ctx.LockService.getScriptLock();
+    if(writer.tryLock(30000)){writers++;writer.releaseLock();}
+    return copy(name,dest);
+  };
+  return source;
+};
+ctx.scheduledBackup();
+assert.equal(writers,100);
+assert.equal(copied.length-before,101);
+const pending=JSON.parse(props.IPCOS_BACKUP_JOB);
+assert.equal(pending.cursor,100);
+assert.equal(pending.leaseUntil,undefined);
+props.IPCOS_BACKUP_JOB=JSON.stringify({...pending,leaseUntil:Date.now()+60000});
+ctx.continueBackup();
+assert.equal(writers,100);
+props.IPCOS_BACKUP_JOB=JSON.stringify({...pending,leaseUntil:Date.now()-1});
+ctx.continueBackup();
+assert.equal(writers,123);
+assert.equal(copied.length-before,124);
+assert.equal(ctx.featureBackupStatus().state,'success');
+assert.equal(locked,false);
+console.log('PASS Writers acquire the lock during copies, overlapping triggers defer and expired leases resume');
