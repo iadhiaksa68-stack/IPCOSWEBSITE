@@ -290,14 +290,21 @@ function readStoredJSON(storage, key, fallback) {
 }
 // One deadline covers the whole exchange: connecting, headers and reading the JSON body.
 let API_TIMEOUT_MS = 120000;
+// Budget encoded uploads at 1 Mbps plus one minute for processing and response.
+function apiDeadlineMs(payload, body) {
+    if (!['create', 'update', 'revise_request'].includes(payload.action) || !Array.isArray(payload.files) || !payload.files.length) return API_TIMEOUT_MS;
+    const transferMs = Math.ceil(new Blob([body]).size * 8 / 1000);
+    return Math.max(API_TIMEOUT_MS, Math.min(300000, transferMs + 60000));
+}
 function apiPost(url, options) {
     const payload = JSON.parse(options.body || '{}');
     const context = { token: getSessionToken(), epoch: sessionEpoch, action: payload.action };
     payload.token = context.token;
-    const controller=new AbortController();let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},API_TIMEOUT_MS);
+    const body = JSON.stringify(payload);
+    const controller=new AbortController();let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},apiDeadlineMs(payload, body));
     const abort=()=>controller.abort();if(options.signal?.aborted)abort();else options.signal?.addEventListener('abort',abort,{once:true});
     const done=()=>{clearTimeout(timeout);options.signal?.removeEventListener('abort',abort);};context.done=done;context.timedOut=()=>timedOut;
-    return fetch(url, { ...options, signal:controller.signal, body: JSON.stringify(payload) }).then(response => { apiRequestContexts.set(response, context); return response; }).catch(error=>{done();if(context.epoch===sessionEpoch)window.IPCOSNext?.report(timedOut?'api_timeout':'network',context.action);throw error;});
+    return fetch(url, { ...options, signal:controller.signal, body }).then(response => { apiRequestContexts.set(response, context); return response; }).catch(error=>{done();if(context.epoch===sessionEpoch)window.IPCOSNext?.report(timedOut?'api_timeout':'network',context.action);throw error;});
 }
 // Fire-and-forget calls that never read the result release their deadline as soon as headers arrive.
 function releaseApiRequest(response) { apiRequestContexts.get(response)?.done?.(); return response; }
