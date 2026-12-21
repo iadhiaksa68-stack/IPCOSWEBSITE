@@ -99,11 +99,34 @@ function featureReceipt(session,id) {
 }
 function featureBackupStatus() {
   const p=PropertiesService.getScriptProperties();
-  let result; try { result=JSON.parse(p.getProperty('IPCOS_BACKUP_STATUS') || '{}'); } catch (_) { result={}; }
-  try { result.scheduled = ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='scheduledBackup'); } catch (_) { result.scheduled=false; result.state='failed'; }
+  let result;
+  try {
+    result=JSON.parse(p.getProperty('IPCOS_BACKUP_STATUS') || '{}');
+    if (!result || typeof result!=='object' || Array.isArray(result)) throw Error('Invalid status');
+  } catch (_) { result={state:'failed'}; }
+  try {
+    const names=ScriptApp.getProjectTriggers().map(t=>t.getHandlerFunction());
+    result.scheduled=names.includes('scheduledBackup');
+    result.continuationScheduled=names.includes('continueBackup');
+  } catch (_) { result.scheduleUnknown=true; }
   const jobRaw=p.getProperty('IPCOS_BACKUP_JOB');
-  result.running = !!jobRaw;
-  if (jobRaw) { try { const job=JSON.parse(jobRaw); result.copied=job.cursor; } catch (_) {} }
+  result.running=!!jobRaw;
+  if (jobRaw) {
+    try {
+      const job=JSON.parse(jobRaw);
+      if (!Number.isSafeInteger(job.cursor) || job.cursor<0 ||
+          (job.leaseUntil!=null && !Number.isFinite(job.leaseUntil)) ||
+          (job.progressAt!=null && !Number.isFinite(job.progressAt))) throw Error('Invalid job');
+      result.copied=job.cursor;
+      const now=Date.now();
+      // Two missed ten-minute intervals. A new claim alone is not progress.
+      const last=job.progressAt ?? job.leaseUntil;
+      if (result.continuationScheduled===false) result.warning='missingTrigger';
+      else if (Number.isFinite(last) && now-last>=20*60*1000) result.warning='stalled';
+      else if (job.leaseUntil!=null && job.leaseUntil<=now) result.warning='expired';
+      else if (job.leaseUntil==null) result.warning=last==null?'unknownAge':'waiting';
+    } catch (_) { result.warning='invalidJob'; }
+  } else if (result.state==='running') result.warning='missingJob';
   return result;
 }
 function setupBackups() {
@@ -115,6 +138,7 @@ function setupBackups() {
 // Claim under the script lock. Nine minutes outlasts a six-minute execution
 // but allows a subsequent ten-minute trigger to recover a terminated worker.
 function claimBackupBatch_(p,job) {
+  if (job.progressAt==null) job.progressAt=Date.now();
   job.leaseUntil=Date.now()+9*60*1000;
   p.setProperty('IPCOS_BACKUP_JOB',JSON.stringify(job));
 }
@@ -169,6 +193,7 @@ function copyBackupBatch_(job) {
       p.setProperty('IPCOS_BACKUP_STATUS',JSON.stringify({state:manifest.errors.length?'partial':'success',time:new Date().toISOString(),files:manifest.files.length,errors:manifest.errors.length,folderId:job.folder}));
       p.deleteProperty('IPCOS_BACKUP_JOB');
     } else {
+      if (count>0) job.progressAt=Date.now();
       delete job.leaseUntil;
       p.setProperty('IPCOS_BACKUP_JOB',JSON.stringify(job));
     }

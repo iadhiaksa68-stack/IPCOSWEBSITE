@@ -129,7 +129,23 @@ function renderBackupStatus(backup) {
     const el=document.getElementById('backup-status'); if(!el || currentUser.role!=='admin') return;
     latestBackup = backup;
     const labels={success:uxText('Cadangan lengkap','Backup complete'),partial:uxText('Cadangan sebagian — ada berkas yang belum tersalin','Partial backup — some files were not copied'),failed:uxText('Cadangan gagal — periksa log backend','Backup failed — check the backend log'),running:uxText('Cadangan sedang diproses','Backup in progress')};
-    el.textContent=`${backup.scheduled ? uxText('Jadwal harian aktif (sekitar 04.00 WIB)','Daily schedule active (around 04:00 WIB, UTC+7)') : uxText('Jadwal belum aktif','Schedule is not active')}. ${labels[backup.state] || uxText('Belum ada cadangan','No backup yet')}${backup.time?' · '+new Date(backup.time).toLocaleString(currentLang === 'id' ? 'id-ID' : 'en-GB',{timeZone:'Asia/Jakarta'}):''}${Number.isInteger(backup.files)?' · '+backup.files+' '+uxText('berkas','files'):''}${backup.running && Number.isInteger(backup.copied)?' · '+backup.copied+' '+uxText('berkas sudah diproses','files processed'):''}.`;
+    const warnings={
+        missingTrigger:uxText('Pemicu lanjutan tidak ditemukan. Periksa continueBackup di Apps Script','Continuation trigger missing. Check continueBackup in Apps Script'),
+        stalled:uxText('Cadangan macet. Tidak ada kemajuan selama 20 menit. Periksa log eksekusi','Backup stalled. No progress for 20 minutes. Check execution logs'),
+        expired:uxText('Masa kerja habis. Periksa batch berikutnya','Worker lease expired. Check the next batch'),
+        waiting:uxText('Menunggu batch berikutnya','Waiting for the next batch'),
+        unknownAge:uxText('Waktu kemajuan terakhir tidak tersedia. Periksa log','Last progress time unknown. Check logs'),
+        invalidJob:uxText('Data tugas cadangan tidak valid. Periksa log','Invalid backup job. Check logs'),
+        missingJob:uxText('Tugas cadangan tidak ditemukan. Periksa log','Backup job missing. Check logs')
+    };
+    const schedule=backup.scheduleUnknown ? uxText('Jadwal tidak dapat diperiksa','Schedule unavailable') :
+        (backup.scheduled ? uxText('Jadwal harian aktif (sekitar 04.00 WIB)','Daily schedule active (around 04:00 WIB, UTC+7)') : uxText('Jadwal belum aktif','Schedule is not active'));
+    const warning=warnings[backup.warning];
+    const status=warning && backup.state==='running' ? warning :
+        [labels[backup.state] || uxText('Belum ada cadangan','No backup yet'),warning].filter(Boolean).join('. ');
+    el.textContent=`${schedule}. ${status}${backup.time?' · '+new Date(backup.time).toLocaleString(currentLang === 'id' ? 'id-ID' : 'en-GB',{timeZone:'Asia/Jakarta'}):''}${Number.isInteger(backup.files)?' · '+backup.files+' '+uxText('berkas','files'):''}${backup.running && Number.isInteger(backup.copied)?' · '+backup.copied+' '+uxText('berkas sudah diproses','files processed'):''}.`;
+    if (!backup.running && backup.continuationScheduled===false && backup.scheduled)
+        el.textContent+=' '+warnings.missingTrigger+'.';
     const link=document.getElementById('backup-folder');
     link.hidden=!backup.folderId;
     if(backup.folderId) link.href='https://drive.google.com/drive/folders/'+encodeURIComponent(backup.folderId);
