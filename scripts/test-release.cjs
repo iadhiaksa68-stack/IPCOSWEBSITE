@@ -38,6 +38,7 @@ async function run(file, args = []) {
     mkdirSync(path.join(root, 'test-results'), { recursive: true });
     await run('tests/backend-transactions.cjs');
     await run('tests/backups.cjs');
+    await run('tests/backup-warnings.cjs');
     mkdirSync(path.join(root, 'test-results'), { recursive: true });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(8766, '127.0.0.1', resolve); });
     for (const suite of suites) await run(`tests/${suite}.cjs`);
